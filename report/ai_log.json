@@ -1,0 +1,57 @@
+[
+  {
+    "decision_id": 1,
+    "title": "Handling logically impossible rows",
+    "provider": "Google Gemini",
+    "model": "gemini-3.5-flash-lite",
+    "question": "Our checks found 1 match where a team had more shots on target than shots, and 23 matches where a team scored more goals than shots on target.\n\nShould I drop these rows, fix them, or keep them? Explain the risks of each choice.",
+    "response": "Do not drop them immediately. First, understand the causes:\n\n*   **Goals > Shots on Target (23 matches):** This is likely **legitimate**. Own goals count toward the score but do *not* count as shots or shots on target for the benefiting team.\n*   **Shots on Target > Total Shots (1 match):** This is an impossible data-entry or scraping error.\n\n**Choices and Risks:**\n\n*   **Keep:** \n    *   *Risk:* Keeping the 1 impossible match will distort shot-accuracy calculations and machine-learning models. \n*   **Drop:** \n    *   *Risk:* Dropping 24 matches (~0.6% of your data) introduces bias by systematically deleting valid matches featuring own goals.\n*   **Fix (Recommended):** \n    *   Cross-check the 24 games against official Premier League match reports. \n    *   For the 23 matches: Verify if own goals explain the gap; if yes, keep the data. \n    *   For the 1 match: Correct the numbers using official stats. If unfixable, drop only this single row.\n    *   *Risk:* If you blindly \"fix\" data without verifying sources, you risk overwriting real-world events with false assumptions.",
+    "verdict": "Accepted",
+    "justification": "I agreed that the 23 matches where goals are higher than shots on target are probably real, because of own goals, and that the 1 match with more shots on target than shots is a data error. I did not follow its advice to check all 24 games against official match reports, because that is too much work for this project. I kept all the rows and just flagged the 1 bad row, since one match out of 3,800 will not change the results.",
+    "saved_at": "2026-11-30 20:58"
+  },
+  {
+    "decision_id": 2,
+    "title": "Treating outliers",
+    "provider": "Google Gemini",
+    "model": "gemini-3.5-flash-lite",
+    "question": "The IQR rule flags 297 matches (7.82%) for home goals (values of 4 or more), and a smaller share for shots and fouls. Goals are counts, not measurements.\n\nShould I remove, cap or keep these outliers before testing and modeling? Why?",
+    "response": "**Keep them.** \n\nHere is why:\n1. **Nature of the data:** Goals, shots, and fouls are natural counts representing real events, not measurement errors or data entry mistakes. High-scoring matches (e.g., 5-0 or 4-3) happen in the Premier League. \n2. **Loss of information:** Removing or artificially capping these values throws away critical variance. Extreme matches often carry the most valuable signal for predictive models.\n3. **Statistical assumptions:** While the IQR rule assumes a normal distribution, count data is typically skewed (Poisson-like). Using a standard outlier rule here is a mismatch for the data's true distribution.\n\n**Risks & Assumptions:**\n* **Risk of removal/capping:** You risk biasing your dataset, underestimating the true frequency of blowouts, and hurting model performance.\n* **Assumption:** You assume a linear model or normality. If you use models sensitive to extreme values (like ordinary linear regression), consider generalized linear models (GLMs) designed for count data (e.g., Poisson or Negative Binomial regression) rather than discarding valid data.",
+    "verdict": "Accepted",
+    "justification": "I agreed with keeping the outliers because high scoring games are real matches, not mistakes, and removing them would throw away real information. I did not use its idea of Poisson or Negative Binomial models because we have not learned those in class. I also noticed the IQR rule does not really need normal data, it is just a rough rule that flags a lot of values in skewed count data like goals, so I kept the flagged matches and explained why in the report.",
+    "saved_at": "2026-11-30 20:58"
+  },
+  {
+    "decision_id": 3,
+    "title": "Choosing a hypothesis test for home vs away goals",
+    "provider": "Google Gemini",
+    "model": "gemini-3.5-flash-lite",
+    "question": "I want to test if home teams score more goals than away teams. I have 3,800 matches, each with one home goal count and one away goal count (average 1.55 vs 1.19). Goals are non-negative integers.\n\nIs a paired t-test appropriate, or should I use a different test such as the Wilcoxon signed-rank test? Explain.",
+    "response": "Neither test is fully appropriate because they require paired data (like before-and-after measurements on the same subject). In football, Home Goals and Away Goals in a single match are paired, but the standard paired t-test or Wilcoxon signed-rank test assumes the *differences* between pairs are independent and identically distributed. \n\nBecause your 3,800 matches involve repeated teams facing different opponents across seasons, match outcomes are not truly independent\u2014a dominant team playing at home will skew the differences. Furthermore, goal counts are discrete, non-negative integers (often Poisson-distributed), not continuous. \n\nInstead, a **Wilcoxon signed-rank test** is safer than a t-test because it doesn't assume normality for skewed goal data. However, for a statistically rigorous approach, consider a **generalized linear mixed model (GLMM)** with a Poisson or Negative Binomial distribution. This accounts for the count nature of goals and includes random effects for teams to handle the lack of independence. \n\n**Main risks/assumptions:** Ignoring team-specific effects and match dependence can lead to inflated Type I error rates (false positives).",
+    "verdict": "Rejected",
+    "justification": "The answer was confusing because it first said neither test works since they need paired data, and then said home and away goals in a match are paired, which they are. I decided to keep the paired t-test, because each match gives one home value and one away value and with 3,800 matches the test is reliable. It is true that teams repeat across matches, so the matches are not totally independent, and I know that is a limitation. I did not use the mixed model it suggested because it is beyond what we covered.",
+    "saved_at": "2026-11-30 20:58"
+  },
+  {
+    "decision_id": 4,
+    "title": "Choosing features and avoiding data leakage",
+    "provider": "Google Gemini",
+    "model": "gemini-3.5-flash-lite",
+    "question": "I want to predict FullTime (HomeWin, Draw, AwayWin). Columns: goals, half time goals, half time result, shots, shots on target, corners, fouls, yellow cards, red cards, Referee, team names, Season.\n\nWhich columns should be features and which should I leave out? Point out any leakage problems.",
+    "response": "**Keep as features:** Half-time goals, half-time result, shots, shots on target, corners, fouls, yellow/red cards, team names, and Season. (Consider team names as categorical variables, like one-hot encoded).\n\n**Leave out:** Match goals (`FTHG`, `FTAG`) because they mathematically determine your target (`FullTime`). \n\n**Crucial Leakage Risk:** **Referee** can be useful, but ensure you only use historical referee tendencies *prior* to the match. More importantly, beware of **post-match statistics**. If your dataset includes *final* match shots, corners, or cards, using them to predict the final result is **target leakage**\u2014these events happen throughout the 90 minutes, just like the goals. \n\n**Assumption:** You are building this model *before* kickoff. Therefore, your \"features\" must strictly be pre-match data (e.g., historical averages) or live in-game data strictly restricted to the **Half-Time** stats (HT goals, HT result, first-half shots/cards). If you use full-match box scores to predict the full-match result, your accuracy will be artificially and unrealistically high.",
+    "verdict": "Modified",
+    "justification": "I agreed that match goals must be left out because they decide the result. I rejected its advice to keep the half time goals and half time result as features, because the score at half time is closely tied to the final result, so that would leak information. I also did not use team names or season, to keep the model simple. The AI said full match stats are leakage, but my research question is about which match stats go with winning, so I used them on purpose and listed this as a limitation in the report.",
+    "saved_at": "2026-11-30 20:59"
+  },
+  {
+    "decision_id": 5,
+    "title": "Choosing a model and metric",
+    "provider": "Google Gemini",
+    "model": "gemini-3.5-flash-lite",
+    "question": "Test set (last 2 seasons): naive accuracy 0.464, Logistic Regression accuracy 0.611 (macro F1 0.493), Random Forest accuracy 0.609 (macro F1 0.510). Draws are only 25% of matches and both models are poor at them.\n\nHow should I interpret these results, and is accuracy enough or should I focus on macro F1? What would you try next?",
+    "response": "Accuracy is misleading here. Because home wins, away wins, and draws are imbalanced (draws are 25%), a model predicting *never a draw* could hit 55% accuracy. Your models beat the 46.4% naive baseline, but their low macro F1 scores (around 0.50) reveal they struggle to predict minority classes, likely missing most draws. \n\n**Focus on macro F1** (or class-specific recall) because it penalizes ignoring draws. \n\n**Risks & Assumptions:** You assume past decade trends hold for the final two seasons, ignoring potential post-2018 tactical shifts or fan-less COVID matches in 2019/20.\n\n**What to try next:**\n1. **Handle Class Imbalance:** Use SMOTE, adjust class weights, or tune your classification threshold so the model stops treating draws as statistical noise.\n2. **Feature Engineering:** Add rolling averages of team form, fatigue, or head-to-head records.\n3. **Alternative Framing:** Convert the problem to a regression (predicting goal difference) or predict probabilities (Poisson distribution) rather than hard classes, which handles the uncertainty of draws better.",
+    "verdict": "Modified",
+    "justification": "I agreed that accuracy alone is not enough because draws are hard to predict, so I report both accuracy and macro F1 and also show confusion matrices. I did not trust its claim that a model that never predicts a draw could get 55% accuracy, because that number was not based on my data, and always guessing a home win only gets 46.4%. I did not have time to try SMOTE or class weights, but I put rolling team form in the future work section of the report.",
+    "saved_at": "2026-11-30 20:59"
+  }
+]
