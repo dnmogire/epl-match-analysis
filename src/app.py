@@ -322,7 +322,7 @@ for e in log:
     st.markdown(f"### Decision {e['decision_id']}: {e['title']}")
     st.markdown(f"**Model used:** {e['provider']} / {e['model']}  |  **Saved:** {e['saved_at']}")
     st.markdown("**Prompt I sent:**")
-    st.code(e["question"], language=None)
+    st.markdown("> " + e["question"].replace("\n", "\n> "))
     st.markdown("**AI response:**")
     st.markdown(e["response"])
     st.markdown(f"**My decision:** {e['verdict']}")
